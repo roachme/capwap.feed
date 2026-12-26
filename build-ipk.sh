@@ -56,6 +56,7 @@ if ! docker ps -a --format '{{.Names}}' | grep -qx "${CONTAINER_NAME}"; then
   docker run -d \
     --name "${CONTAINER_NAME}" \
     --user "$(id -u):$(id -g)" \
+    --network host \
     -v "${WTP_SRC}:/src/wtp:ro" \
     -v "${PKG_DIR}:/builder/package/capwap-wtp:ro" \
     -v "${OUT_DIR}:/out" \
