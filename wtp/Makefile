@@ -18,6 +18,16 @@ PKG_BUILD_PARALLEL:=1
 
 include $(INCLUDE_DIR)/package.mk
 
+# capwap-wtp builds against the libcapwap and common git submodules.
+# OpenWrt does not fetch submodules during its git download, so initialize
+# them here. .gitmodules uses relative URLs so this works over HTTPS too.
+define Build/Prepare
+	$(call Build/Prepare/Default)
+	cd $(PKG_BUILD_DIR) && \
+		git submodule sync && \
+		git submodule update --init --recursive
+endef
+
 define Package/capwap-wtp
   SECTION:=net
   CATEGORY:=Network
@@ -43,7 +53,7 @@ MAKE_FLAGS += \
 
 define Package/capwap-wtp/install
 	$(INSTALL_DIR) $(1)/usr/sbin
-	$(INSTALL_BIN) $(PKG_BUILD_DIR)/wtp $(1)/usr/sbin/capwap-wtp
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/build/wtp $(1)/usr/sbin/capwap-wtp
 
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./files/capwap-wtp.config $(1)/etc/config/capwap-wtp
