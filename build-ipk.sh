@@ -2,10 +2,10 @@
 #
 # Build the capwap-wtp OpenWrt IPK using the OpenWrt SDK in Docker.
 #
-# The package definition in build/openwrt/capwap-wtp/ is used for packaging,
-# but the source is taken from a local capwap-wtp checkout (mounted read-only)
-# rather than a remote git URL, so the resulting IPK always reflects the
-# current working tree of that checkout.
+# The package definition in wtp/Makefile is used for packaging, but the source
+# is taken from a local capwap-wtp checkout (mounted read-only) rather than a
+# remote git URL, so the resulting IPK always reflects the current working tree
+# of that checkout.
 #
 # Usage:
 #   ./build-ipk.sh [path-to-capwap-wtp] [sdk-image]
@@ -27,7 +27,7 @@ CONTAINER_NAME="wtp-ipk-build-${IMAGE_TAG//[:/]/-}"
 
 CACHE_DIR="${SCRIPT_DIR}/.cache/${IMAGE_TAG}"
 OUT_DIR="${SCRIPT_DIR}/bin"
-SRC_PKG_DIR="${SCRIPT_DIR}/build/openwrt/capwap-wtp"
+SRC_PKG_DIR="${SCRIPT_DIR}/wtp"
 PKG_DIR="${CACHE_DIR}/package/capwap-wtp"
 
 if [ ! -f "${WTP_SRC}/Makefile" ]; then
@@ -40,16 +40,17 @@ fi
 mkdir -p "${OUT_DIR}" "${CACHE_DIR}/dl" "${CACHE_DIR}/feeds"
 
 # Assemble the package directory: committed local-source Makefile (which
-# Build/Prepare-copies /src/wtp) + the feed's init/config files. Prepared only
-# when missing so a live bind-mount is never recreated under a running
-# container (which would break the mount for subsequent incremental runs).
-if [ ! -f "${PKG_DIR}/Makefile" ]; then
-  rm -rf "${PKG_DIR}"
+# Build/Prepare-copies /src/wtp) + the feed's init/config files. The Makefile is
+# re-synced from wtp/ on every run so wtp/Makefile stays the single source of
+# truth; the files/ dir is only created when missing so the live bind-mount is
+# never recreated under a running container (which would break the mount for
+# subsequent incremental runs).
+if [ ! -d "${PKG_DIR}/files" ]; then
   mkdir -p "${PKG_DIR}/files"
-  cp "${SRC_PKG_DIR}/Makefile" "${PKG_DIR}/Makefile"
-  cp "${SCRIPT_DIR}/wtp/files/capwap-wtp.init" "${PKG_DIR}/files/"
-  cp "${SCRIPT_DIR}/wtp/files/capwap-wtp.config" "${PKG_DIR}/files/"
 fi
+cp "${SRC_PKG_DIR}/Makefile" "${PKG_DIR}/Makefile"
+[ -f "${PKG_DIR}/files/capwap-wtp.init" ]   || cp "${SCRIPT_DIR}/wtp/files/capwap-wtp.init"   "${PKG_DIR}/files/"
+[ -f "${PKG_DIR}/files/capwap-wtp.config" ] || cp "${SCRIPT_DIR}/wtp/files/capwap-wtp.config" "${PKG_DIR}/files/"
 
 # ---------------------------------------------------------------------------
 # Container management. A container's /builder/feeds bind mount can go "dangling"

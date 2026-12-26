@@ -4,35 +4,15 @@ PKG_NAME:=capwap-wtp
 PKG_VERSION:=0.1.0
 PKG_RELEASE:=1
 
-PKG_SOURCE_PROTO:=git
-PKG_SOURCE_URL:=https://github.com/roachme/capwap-wtp
-PKG_SOURCE_VERSION:=v0.1.0
-# For fast branch tracking during development, use a commit SHA or branch name,
-# and generate PKG_MIRROR_HASH with: make package/capwap-wtp/check FIXUP=1
-PKG_MIRROR_HASH:=skip
-
-PKG_LICENSE:=MIT
-PKG_MAINTAINER:=Your Name <you@example.com>
-
-PKG_BUILD_PARALLEL:=1
+PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
 
 include $(INCLUDE_DIR)/package.mk
-
-# capwap-wtp builds against the libcapwap and common git submodules.
-# OpenWrt does not fetch submodules during its git download, so initialize
-# them here. .gitmodules uses relative URLs so this works over HTTPS too.
-define Build/Prepare
-	$(call Build/Prepare/Default)
-	cd $(PKG_BUILD_DIR) && \
-		git submodule sync && \
-		git submodule update --init --recursive
-endef
 
 define Package/capwap-wtp
   SECTION:=net
   CATEGORY:=Network
   TITLE:=CAPWAP Wireless Termination Point (WTP) Daemon
-  DEPENDS:=+libuci +libubox +libiwinfo +libopenssl
+  DEPENDS:=+libuci +libubox +libiwinfo +libopenssl +libpcap
 endef
 
 define Package/capwap-wtp/description
@@ -43,13 +23,24 @@ define Package/capwap-wtp/conffiles
 /etc/config/capwap-wtp
 endef
 
-# Pass OpenWrt platform flag and cross-compiler variables to your root Makefile
-MAKE_FLAGS += \
-	USE_OPENWRT=1 \
-	CC="$(TARGET_CC)" \
-	AR="$(TARGET_AR)" \
-	CFLAGS="$(TARGET_CFLAGS) $(TARGET_CPPFLAGS)" \
-	LDFLAGS="$(TARGET_LDFLAGS)"
+# Package source is a locally-mounted capwap-wtp checkout (/src/wtp), provided
+# by the feed's build-ipk.sh. Build from the local tree instead of cloning a
+# remote, so the IPK reflects the current working copy.
+define Build/Prepare
+	mkdir -p $(PKG_BUILD_DIR)
+	$(CP) /src/wtp/* $(PKG_BUILD_DIR)/
+	find $(PKG_BUILD_DIR) \( -name '*.o' -o -name '*.a' \) -delete
+	rm -rf $(PKG_BUILD_DIR)/build
+endef
+
+define Build/Compile
+	$(MAKE) -C $(PKG_BUILD_DIR) \
+		CC="$(TARGET_CC)" \
+		AR="$(TARGET_AR)" \
+		CFLAGS="$(TARGET_CFLAGS) $(TARGET_CPPFLAGS) -I$(STAGING_DIR)/usr/include -DUSE_OPENWRT" \
+		LDFLAGS="$(TARGET_LDFLAGS) -L$(STAGING_DIR)/usr/lib" \
+		PLATFORM=openwrt
+endef
 
 define Package/capwap-wtp/install
 	$(INSTALL_DIR) $(1)/usr/sbin
