@@ -79,8 +79,10 @@ if [ "${CONTAINER_EXISTS}" -eq 0 ]; then
   docker exec "${CONTAINER_NAME}" bash -c '
     set -euo pipefail
     [ -f feeds.conf ] || cp feeds.conf.default feeds.conf
-    ./scripts/feeds update base
-    ./scripts/feeds install -p base libpcap
+    # Update the base and packages feeds. libuci/libubox/libiwinfo/libopenssl
+    # and libpcap (all capwap-wtp deps) are provided by the "packages" feed.
+    ./scripts/feeds update base packages
+    ./scripts/feeds install -p packages libpcap libuci libubox libiwinfo libopenssl
     cat <<EOF > .config
 CONFIG_ALL_NONSHARED=n
 CONFIG_ALL_KMODS=n
@@ -94,32 +96,39 @@ else
   echo "==> Reusing SDK container (${CONTAINER_NAME})..."
 fi
 
+# Ensure the packages feed (source of libpcap/libuci/libubox/libiwinfo/
+# libopenssl) is installed even on a reused container that predates feed setup.
+# Idempotent: no-ops once the feed is present.
+docker exec "${CONTAINER_NAME}" bash -c '
+  set -euo pipefail
+  [ -f feeds.conf ] || cp feeds.conf.default feeds.conf
+  if [ ! -d feeds/packages ]; then
+    ./scripts/feeds update packages >/dev/null
+    ./scripts/feeds install -p packages libpcap libuci libubox libiwinfo libopenssl >/dev/null
+  fi
+'
+
 echo "==> Building capwap-wtp..."
 docker exec "${CONTAINER_NAME}" bash -c '
   set -euo pipefail
-  # Guard against the packages being disabled in .config (e.g. after a config
-  # regeneration), then rebuild: capwap-wtp must be a module, and libpcap must
-  # be enabled (as a non-module package) or the SDK will not build/stage it.
-  CHANGED=0
+  # Guard against the package being disabled in .config (e.g. after a config
+  # regeneration), then rebuild.
   if ! grep -q "^CONFIG_PACKAGE_capwap-wtp=m" .config; then
     echo "CONFIG_PACKAGE_capwap-wtp=m" >> .config
-    CHANGED=1
-  fi
-  if ! grep -q "^CONFIG_PACKAGE_libpcap=y" .config; then
-    echo "CONFIG_PACKAGE_libpcap=y" >> .config
-    CHANGED=1
-  fi
-  if [ "$CHANGED" -eq 1 ]; then
     make defconfig >/dev/null
   fi
   # prepare-tmpinfo (which (re)creates the shared feeds/base link) is racy under
   # parallel make, so settle it serially first, then parallel-compile.
   make -j1 prepare-tmpinfo >/dev/null
-  # Build & install libpcap into the target staging dir first: this package
-  # Build/Compile references pcap.h via $(STAGING_DIR)/usr/include, so the dep
-  # package must be compiled+installed before this one.
-  make -j$(nproc) package/libpcap/compile >/dev/null
-  make -j$(nproc) package/libpcap/install >/dev/null
+  # Build & install the capwap-wtp dependency libraries into the target staging
+  # dir first: their headers (.h) and libs must be present under
+  # $(STAGING_DIR)/usr for capwap-wtp Build/Compile to succeed. These come from
+  # the "packages" feed (see first-time setup), and OpenWrt also builds them
+  # automatically as DEPENDS, but we stage them explicitly for determinism.
+  for lib in libpcap libuci libubox libiwinfo libopenssl; do
+    make -j$(nproc) "package/$lib/compile" >/dev/null
+    make -j$(nproc) "package/$lib/install" >/dev/null
+  done
   # Verify libpcap headers actually reached the staging dir; fail loudly if not.
   if ! ls staging_dir/target-*/usr/include/pcap.h >/dev/null 2>&1; then
     echo "error: libpcap staging headers not found (pcap.h missing)" >&2
