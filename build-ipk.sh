@@ -93,6 +93,9 @@ docker exec "${CONTAINER_NAME}" bash -c '
     echo "CONFIG_PACKAGE_capwap-wtp=m" >> .config
     make defconfig >/dev/null
   fi
+  # prepare-tmpinfo (which (re)creates the shared feeds/base link) is racy under
+  # parallel make, so settle it serially first, then parallel-compile the package.
+  make -j1 prepare-tmpinfo >/dev/null
   make -j$(nproc) package/capwap-wtp/compile V=s
 '
 

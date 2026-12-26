@@ -17,6 +17,9 @@
 # streaming its logs to this terminal:
 #   ./run.sh --background
 #
+# Run with `--down` to stop a background daemon:
+#   ./run.sh --down
+#
 # The daemon is configured via environment variables (see src/main.c), a subset
 # of which are mapped from the UCI config in the installed /etc/config file by
 # the init script. Any CW_* variable may also be overridden directly, e.g.:
@@ -25,12 +28,15 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Parse args: --background is a flag; any other positional arg is the SDK image.
+# Parse args: --background and --down are flags; any other positional arg is
+# the SDK image.
 BACKGROUND=0
+DOWN=0
 POS_ARGS=()
 for a in "$@"; do
   case "$a" in
     --background) BACKGROUND=1 ;;
+    --down)       DOWN=1 ;;
     *) POS_ARGS+=("$a") ;;
   esac
 done
@@ -38,6 +44,27 @@ SDK_IMAGE="${POS_ARGS[0]:-openwrt/sdk:x86-64-23.05.5}"
 
 IMAGE_TAG="${SDK_IMAGE##*:}"
 CONTAINER_NAME="wtp-ipk-build-${IMAGE_TAG//[:/]/-}"
+
+# --down: stop a background WTP daemon running in the container.
+if [ "${DOWN}" -eq 1 ]; then
+  if ! docker ps --format '{{.Names}}' | grep -qx "${CONTAINER_NAME}"; then
+    echo "==> SDK container ${CONTAINER_NAME} not running; nothing to stop."
+    exit 0
+  fi
+  echo "==> Stopping containerized capwap-wtp..."
+  # Match the daemon by its resolved binary path (the musl loader execs
+  # <rootfs>/usr/sbin/capwap-wtp), not the wrapping bash scan itself.
+  docker exec "${CONTAINER_NAME}" bash -c '
+    for p in /proc/[0-9]*; do
+      exe=$(readlink "$p/exe" 2>/dev/null) || continue
+      case "$exe" in
+        */usr/sbin/capwap-wtp|*/capwap-wtp) kill "${p##*/}" 2>/dev/null && echo "stopped ${p##*/}";;
+      esac
+    done
+  ' >/dev/null 2>&1 || true
+  echo "==> capwap-wtp stopped."
+  exit 0
+fi
 IPK="$(ls "${SCRIPT_DIR}"/bin/capwap-wtp_*.ipk 2>/dev/null | tail -1 || true)"
 
 if [ -z "${IPK}" ]; then
