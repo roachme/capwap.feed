@@ -97,20 +97,34 @@ fi
 echo "==> Building capwap-wtp..."
 docker exec "${CONTAINER_NAME}" bash -c '
   set -euo pipefail
-  # Guard against the package being disabled in .config (e.g. after a config
-  # regeneration), then rebuild.
+  # Guard against the packages being disabled in .config (e.g. after a config
+  # regeneration), then rebuild: capwap-wtp must be a module, and libpcap must
+  # be enabled (as a non-module package) or the SDK will not build/stage it.
+  CHANGED=0
   if ! grep -q "^CONFIG_PACKAGE_capwap-wtp=m" .config; then
     echo "CONFIG_PACKAGE_capwap-wtp=m" >> .config
+    CHANGED=1
+  fi
+  if ! grep -q "^CONFIG_PACKAGE_libpcap=y" .config; then
+    echo "CONFIG_PACKAGE_libpcap=y" >> .config
+    CHANGED=1
+  fi
+  if [ "$CHANGED" -eq 1 ]; then
     make defconfig >/dev/null
   fi
   # prepare-tmpinfo (which (re)creates the shared feeds/base link) is racy under
-  # parallel make, so settle it serially first, then parallel-compile the package.
+  # parallel make, so settle it serially first, then parallel-compile.
   make -j1 prepare-tmpinfo >/dev/null
   # Build & install libpcap into the target staging dir first: this package
   # Build/Compile references pcap.h via $(STAGING_DIR)/usr/include, so the dep
   # package must be compiled+installed before this one.
   make -j$(nproc) package/libpcap/compile >/dev/null
   make -j$(nproc) package/libpcap/install >/dev/null
+  # Verify libpcap headers actually reached the staging dir; fail loudly if not.
+  if ! ls staging_dir/target-*/usr/include/pcap.h >/dev/null 2>&1; then
+    echo "error: libpcap staging headers not found (pcap.h missing)" >&2
+    exit 1
+  fi
   make -j$(nproc) package/capwap-wtp/compile V=s
 '
 
