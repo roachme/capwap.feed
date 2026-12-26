@@ -106,6 +106,11 @@ docker exec "${CONTAINER_NAME}" bash -c '
   # prepare-tmpinfo (which (re)creates the shared feeds/base link) is racy under
   # parallel make, so settle it serially first, then parallel-compile the package.
   make -j1 prepare-tmpinfo >/dev/null
+  # Build & install libpcap into the target staging dir first: this package
+  # Build/Compile references pcap.h via $(STAGING_DIR)/usr/include, so the dep
+  # package must be compiled+installed before this one.
+  make -j$(nproc) package/libpcap/compile >/dev/null
+  make -j$(nproc) package/libpcap/install >/dev/null
   make -j$(nproc) package/capwap-wtp/compile V=s
 '
 
