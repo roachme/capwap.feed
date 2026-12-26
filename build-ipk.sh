@@ -51,7 +51,26 @@ if [ ! -f "${PKG_DIR}/Makefile" ]; then
   cp "${SCRIPT_DIR}/wtp/files/capwap-wtp.config" "${PKG_DIR}/files/"
 fi
 
-if ! docker ps -a --format '{{.Names}}' | grep -qx "${CONTAINER_NAME}"; then
+# ---------------------------------------------------------------------------
+# Container management. A container's /builder/feeds bind mount can go "dangling"
+# if its host source dir is removed/recreated while the container is up (the
+# mount then points at a deleted inode: every op returns ENOENT, so the build's
+# prepare-tmpinfo `ln feeds/base` fails). Detect that and force a fresh recreate.
+CONTAINER_EXISTS="$(docker ps -a --format '{{.Names}}' | grep -qx "${CONTAINER_NAME}" && echo 1 || echo 0)"
+if [ "${CONTAINER_EXISTS}" -eq 1 ] && ! docker ps --format '{{.Names}}' | grep -qx "${CONTAINER_NAME}"; then
+  docker start "${CONTAINER_NAME}" >/dev/null
+fi
+if [ "${CONTAINER_EXISTS}" -eq 1 ]; then
+  # Probe the mounted feeds dir for writability; a broken (dangling) mount
+  # fails every syscall with ENOENT.
+  if ! docker exec "${CONTAINER_NAME}" bash -c 'touch "/builder/feeds/.probe" 2>/dev/null && rm -f "/builder/feeds/.probe"' 2>/dev/null; then
+    echo "==> Broken /builder/feeds mount detected; recreating container..."
+    docker rm -f "${CONTAINER_NAME}" >/dev/null
+    CONTAINER_EXISTS=0
+  fi
+fi
+
+if [ "${CONTAINER_EXISTS}" -eq 0 ]; then
   echo "==> Creating SDK container (${CONTAINER_NAME})..."
   docker run -d \
     --name "${CONTAINER_NAME}" \
@@ -80,7 +99,7 @@ EOF
     make defconfig
   '
 else
-  docker start "${CONTAINER_NAME}" >/dev/null
+  docker start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
   echo "==> Reusing SDK container (${CONTAINER_NAME})..."
 fi
 
