@@ -8,20 +8,18 @@
 # of that checkout.
 #
 # Usage:
-#   ./build-ipk.sh [path-to-capwap-wtp] [sdk-image]
+#   ./build-ipk.sh [sdk-image]
 #
-#   path-to-capwap-wtp  Local capwap-wtp source checkout
-#                       (default: ../capwap-wtp relative to this script)
-#   sdk-image           OpenWrt SDK image (default: openwrt/sdk:x86-64-23.05.5)
+#   sdk-image  OpenWrt SDK image (default: openwrt/sdk:x86-64-23.05.5)
 #
-# The SDK container is kept alive between runs with caches under ./.cache/, so
-# subsequent invocations reuse the toolchain/prepared feeds and do a fast
-# incremental build.
+# The capwap-wtp source is cloned from its git tag (defined in wtp/Makefile) by
+# the OpenWrt download step inside the SDK container. The SDK container is kept
+# alive between runs with caches under ./.cache/, so subsequent invocations reuse
+# the toolchain/prepared feeds and do a fast incremental build.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WTP_SRC="${1:-$(cd "${SCRIPT_DIR}/.." && pwd)/capwap-wtp}"
-SDK_IMAGE="${2:-openwrt/sdk:x86-64-23.05.5}"
+SDK_IMAGE="${1:-openwrt/sdk:x86-64-23.05.5}"
 IMAGE_TAG="${SDK_IMAGE##*:}"
 CONTAINER_NAME="wtp-ipk-build-${IMAGE_TAG//[:/]/-}"
 
@@ -30,21 +28,14 @@ OUT_DIR="${SCRIPT_DIR}/bin"
 SRC_PKG_DIR="${SCRIPT_DIR}/wtp"
 PKG_DIR="${CACHE_DIR}/package/capwap-wtp"
 
-if [ ! -f "${WTP_SRC}/Makefile" ]; then
-  echo "error: capwap-wtp source not found at ${WTP_SRC}" >&2
-  echo "usage: $0 [path-to-capwap-wtp] [sdk-image]" >&2
-  exit 1
-fi
-
 # Persist build outputs (IPK) and caches across container lifecycles.
 mkdir -p "${OUT_DIR}" "${CACHE_DIR}/dl" "${CACHE_DIR}/feeds"
 
-# Assemble the package directory: committed local-source Makefile (which
-# Build/Prepare-copies /src/wtp) + the feed's init/config files. The Makefile is
-# re-synced from wtp/ on every run so wtp/Makefile stays the single source of
-# truth; the files/ dir is only created when missing so the live bind-mount is
-# never recreated under a running container (which would break the mount for
-# subsequent incremental runs).
+# Assemble the package directory: committed source Makefile + the feed's
+# init/config files. The Makefile is re-synced from wtp/ on every run so
+# wtp/Makefile stays the single source of truth; the files/ dir is only created
+# when missing so the live bind-mount is never recreated under a running
+# container (which would break the mount for subsequent incremental runs).
 if [ ! -d "${PKG_DIR}/files" ]; then
   mkdir -p "${PKG_DIR}/files"
 fi
@@ -77,7 +68,6 @@ if [ "${CONTAINER_EXISTS}" -eq 0 ]; then
     --name "${CONTAINER_NAME}" \
     --user "$(id -u):$(id -g)" \
     --network host \
-    -v "${WTP_SRC}:/src/wtp:ro" \
     -v "${PKG_DIR}:/builder/package/capwap-wtp:ro" \
     -v "${OUT_DIR}:/out" \
     -v "${CACHE_DIR}/dl:/builder/dl" \

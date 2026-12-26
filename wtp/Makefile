@@ -6,6 +6,12 @@ PKG_RELEASE:=1
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
 
+PKG_SOURCE_PROTO:=git
+PKG_SOURCE_URL:=https://github.com/roachme/capwap-wtp.git
+PKG_SOURCE_VERSION:=0.1.1
+PKG_SOURCE_DATE:=2026-12-26
+PKG_MIRROR_HASH:=
+
 include $(INCLUDE_DIR)/package.mk
 
 define Package/capwap-wtp
@@ -23,16 +29,8 @@ define Package/capwap-wtp/conffiles
 /etc/config/capwap-wtp
 endef
 
-# Package source is a locally-mounted capwap-wtp checkout (/src/wtp), provided
-# by the feed's build-ipk.sh. Build from the local tree instead of cloning a
-# remote, so the IPK reflects the current working copy.
-define Build/Prepare
-	mkdir -p $(PKG_BUILD_DIR)
-	$(CP) /src/wtp/* $(PKG_BUILD_DIR)/
-	find $(PKG_BUILD_DIR) \( -name '*.o' -o -name '*.a' \) -delete
-	rm -rf $(PKG_BUILD_DIR)/build
-endef
-
+# Package source is cloned from the git tag in PKG_SOURCE_URL by the OpenWrt
+# download step; no local checkout is used.
 define Build/Compile
 	$(MAKE) -C $(PKG_BUILD_DIR) \
 		CC="$(TARGET_CC)" \
