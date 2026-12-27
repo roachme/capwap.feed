@@ -6,8 +6,8 @@
 # This removes:
 #   * the local package output (./bin,     .gitignored)
 #   * the SDK toolchain cache  (./.cache,  .gitignored)
-#   * the SDK run container     (wtp-ipk-build-*)
-#   * the SDK run image(s) used by build-docker.sh / run.sh
+#   * the SDK build/run containers (wtp-ipk-build-*, wtp-ipk-run-*)
+#   * the SDK image(s) used by build-docker.sh / run.sh
 #
 # The shared SDK image (e.g. capwap/sdk:25) is also removed, so any subsequent
 # build pulls/bakes it afresh. Pass an SDK image to scope removal to that image;
@@ -26,12 +26,12 @@ rm -rf "${SCRIPT_DIR}/bin" "${SCRIPT_DIR}/.cache"
 echo "    removed bin/ and .cache/"
 
 # ---------------------------------------------------------------------------
-# 2. Docker build containers.
+# 2. Docker build/run containers.
 # ---------------------------------------------------------------------------
-echo "==> Removing Docker build containers (wtp-ipk-build-*)..."
-# Match by the exact name prefix used by build-docker.sh / run.sh, independent of
-# image tag.
-docker ps -aq --filter "name=^(/)?wtp-ipk-build-" | while read -r id; do
+echo "==> Removing Docker containers (wtp-ipk-build-*, wtp-ipk-run-*)..."
+# Match by the exact name prefixes used by build-docker.sh / run.sh, independent
+# of image tag.
+docker ps -aq --filter "name=^(/)?wtp-ipk-" | while read -r id; do
   [ -n "$id" ] || continue
   name="$(docker inspect -f '{{.Name}}' "$id" | sed 's#^/##')"
   echo "    removing container ${name} (${id})"

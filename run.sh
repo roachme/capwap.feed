@@ -46,7 +46,10 @@ done
 SDK_IMAGE="${POS_ARGS[0]:-capwap/sdk:25}"
 
 IMAGE_TAG="${SDK_IMAGE##*:}"
-CONTAINER_NAME="wtp-ipk-build-${IMAGE_TAG//[:/]/-}"
+# Run container is separate from build-docker.sh's image (which bakes the full
+# built target tree). This one carries the host-network + tap flags needed to
+# reach the AC.
+CONTAINER_NAME="wtp-ipk-run-${IMAGE_TAG//[:/]/-}"
 
 # --down: stop a background WTP daemon running in the container.
 if [ "${DOWN}" -eq 1 ]; then
@@ -76,10 +79,9 @@ if [ -z "${IPK}" ]; then
 fi
 echo "==> Using package: ${IPK}"
 
-# Create the persistent SDK container on first use (the image itself is the SDK;
-# build-docker.sh uses a throwaway container, so we keep one running here to exec
-# into). Mount the build output read-only so the freshly built package is always
-# available inside.
+# Create the persistent run container on first use. It shares the SDK image but
+# is separate from build-docker.sh's build container, and mounts the build output
+# (bin/) read-only so the freshly built package is always available inside.
 #
 # --network host : let the WTP reach the AC directly on the host (127.0.0.1),
 #                  sharing the host network namespace.

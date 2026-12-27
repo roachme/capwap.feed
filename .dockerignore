@@ -1,0 +1,11 @@
+# The Dockerfile builds a generic OpenWrt SDK image; it needs only the
+# wtp/ package Makefile + files. Exclude everything heavy/unrelated so the
+# build context (and its hashing) stays tiny and doesn't invalidate Docker
+# layer caches on every run.
+.cache/
+bin/
+.git/
+*.md
+clean-all.sh
+run.sh
+run/
