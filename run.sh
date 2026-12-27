@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 #
-# Install and run the capwap-wtp IPK in a local OpenWrt container.
+# Install and run the capwap-wtp OpenWrt package in a local OpenWrt container.
 #
-# This reuses the OpenWrt SDK container that build-ipk.sh creates and treats its
-# target staging rootfs (staging_dir/target-*_musl/root-*) as a local, runnable
-# OpenWrt userland. It extracts the built .ipk into that rootfs, then runs the
-# WTP daemon (via the musl loader) as init(8)/procd would.
+# This uses the OpenWrt SDK image (default: the generic OpenWrt 25.12 SDK image
+# built by ./Dockerfile + ./build-docker.sh) and treats its target staging
+# rootfs (staging_dir/target-*_musl/root-*) as a local, runnable OpenWrt
+# userland. It extracts the built package (.apk on OpenWrt 25.x, .ipk on older
+# releases) into that rootfs, then runs the WTP daemon (via the musl loader) as
+# init(8)/procd would.
 #
 # Usage:
 #   ./run.sh [sdk-image]
 #
-#   sdk-image  Same SDK image used by build-ipk.sh (default
-#              openwrt/sdk:x86-64-23.05.5) so the reused container matches.
+#   sdk-image  SDK image to run inside. Defaults to capwap/sdk:25 (the image
+#              produced by ./build-docker.sh). The container is created on the
+#              first run and reused thereafter.
 #
 # Run with `--background` to launch the daemon in the background instead of
 # streaming its logs to this terminal:
@@ -40,7 +43,7 @@ for a in "$@"; do
     *) POS_ARGS+=("$a") ;;
   esac
 done
-SDK_IMAGE="${POS_ARGS[0]:-openwrt/sdk:x86-64-23.05.5}"
+SDK_IMAGE="${POS_ARGS[0]:-capwap/sdk:25}"
 
 IMAGE_TAG="${SDK_IMAGE##*:}"
 CONTAINER_NAME="wtp-ipk-build-${IMAGE_TAG//[:/]/-}"
@@ -65,21 +68,36 @@ if [ "${DOWN}" -eq 1 ]; then
   echo "==> capwap-wtp stopped."
   exit 0
 fi
-IPK="$(ls "${SCRIPT_DIR}"/bin/capwap-wtp_*.ipk 2>/dev/null | tail -1 || true)"
+IPK="$(ls "${SCRIPT_DIR}"/bin/capwap-wtp-*.apk 2>/dev/null | tail -1 || ls "${SCRIPT_DIR}"/bin/capwap-wtp_*.ipk 2>/dev/null | tail -1 || true)"
 
 if [ -z "${IPK}" ]; then
-  echo "error: no built IPK in ${SCRIPT_DIR}/bin (run ./build-ipk.sh first)" >&2
+  echo "error: no built capwap-wtp package (.apk/.ipk) in ${SCRIPT_DIR}/bin (run ./build-docker.sh or ./build-ipk.sh first)" >&2
   exit 1
 fi
+echo "==> Using package: ${IPK}"
 
+# Create the persistent SDK container on first use (the image itself is the SDK;
+# build-docker.sh uses a throwaway container, so we keep one running here to exec
+# into). Mount the build output read-only so the freshly built package is always
+# available inside.
+if ! docker ps -a --format '{{.Names}}' | grep -qx "${CONTAINER_NAME}"; then
+  echo "==> Creating SDK container ${CONTAINER_NAME} from ${SDK_IMAGE}"
+  docker create \
+    --name "${CONTAINER_NAME}" \
+    -v "${SCRIPT_DIR}/bin:/capwap-bin:ro" \
+    -w /builder \
+    "${SDK_IMAGE}" \
+    sleep infinity >/dev/null
+fi
 if ! docker ps --format '{{.Names}}' | grep -qx "${CONTAINER_NAME}"; then
-  echo "error: SDK container ${CONTAINER_NAME} not running (run ./build-ipk.sh first)" >&2
-  exit 1
+  echo "==> Starting SDK container ${CONTAINER_NAME}"
+  docker start "${CONTAINER_NAME}" >/dev/null
 fi
 
-# Install/copy the built IPK into the container and extract it into the OpenWrt
+# Install/copy the built package into the container and extract it into the OpenWrt
 # target rootfs so the binary, config and init script are present.
-docker cp "${IPK}" "${CONTAINER_NAME}:/tmp/capwap-wtp.ipk" >/dev/null
+PKG_EXT="${IPK##*.}"
+docker cp "${IPK}" "${CONTAINER_NAME}:/tmp/capwap-wtp.${PKG_EXT}" >/dev/null
 # Install the inner runner helper.
 docker cp "${SCRIPT_DIR}/run/run-capwap-wtp.sh" "${CONTAINER_NAME}:/builder/run-capwap-wtp.sh" >/dev/null
 
@@ -87,20 +105,30 @@ ROOTFS="$(
   docker exec "${CONTAINER_NAME}" bash -c '
     set -euo pipefail
     ROOT=$(ls -d staging_dir/target-*_musl/root-* 2>/dev/null | head -1)
-    [ -n "$ROOT" ] || { echo "error: no OpenWrt target rootfs; run ./build-ipk.sh" >&2; exit 1; }
-    ARCH=$(echo "$ROOT" | sed -E "s#staging_dir/target-(.*)_musl/root-.*#\1#")
-    # Extract the freshly copied .ipk (matches ../bin) into the rootfs: the data
-    # payload carries the binary + config + init script.
-    rm -rf /tmp/ipkx
-    mkdir -p /tmp/ipkx
-    tar -xzf /tmp/capwap-wtp.ipk -C /tmp/ipkx
-    tar -xzf /tmp/ipkx/data.tar.gz -C "$ROOT"
+    [ -n "$ROOT" ] || { echo "error: no OpenWrt target rootfs in image; does the SDK have staged deps?" >&2; exit 1; }
+    ARCH=$(basename "$ROOT" | sed "s/root-//")
+    case "$1" in
+      ipk)
+        # <=24.x opkg package: gzip tar carrying data.tar.gz.
+        rm -rf /tmp/ipkx
+        mkdir -p /tmp/ipkx
+        tar -xzf "/tmp/capwap-wtp.ipk" -C /tmp/ipkx
+        tar -xzf /tmp/ipkx/data.tar.gz -C "$ROOT"
+        ;;
+      apk)
+        # 25.x apk-tools v3 package: extract payload directly into the rootfs.
+        rm -rf /tmp/ipkx
+        mkdir -p /tmp/ipkx
+        staging_dir/host/bin/apk extract --allow-untrusted --destination /tmp/ipkx "/tmp/capwap-wtp.apk" >/dev/null
+        cp -a /tmp/ipkx/. "$ROOT"/
+        ;;
+    esac
     chmod +x /builder/run-capwap-wtp.sh
     echo "$ARCH"
-  '
+  ' bash "${PKG_EXT}"
 )"
 
-echo "==> Installed capwap-wtp into OpenWrt rootfs (arch: ${ROOTFS})"
+echo "==> Installed capwap-wtp (${PKG_EXT}) into OpenWrt rootfs (arch: ${ROOTFS})"
 
 # Resolve the daemon config to env vars the binary understands.
 ac_address="$(awk -F"'" '/option ac_address/{gsub(/[ \t]/,"",$2); print $2; exit}' "${SCRIPT_DIR}/wtp/files/capwap-wtp.config")"
