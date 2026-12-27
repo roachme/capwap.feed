@@ -80,10 +80,18 @@ echo "==> Using package: ${IPK}"
 # build-docker.sh uses a throwaway container, so we keep one running here to exec
 # into). Mount the build output read-only so the freshly built package is always
 # available inside.
+#
+# --network host : let the WTP reach the AC directly on the host (127.0.0.1),
+#                  sharing the host network namespace.
+# /dev/net/tun   : expose the TUN/TAP device so the WTP can create its tap interface.
+# NET_ADMIN      : allow creating/configuring that tap interface.
 if ! docker ps -a --format '{{.Names}}' | grep -qx "${CONTAINER_NAME}"; then
   echo "==> Creating SDK container ${CONTAINER_NAME} from ${SDK_IMAGE}"
   docker create \
     --name "${CONTAINER_NAME}" \
+    --network host \
+    --cap-add NET_ADMIN \
+    --device /dev/net/tun \
     -v "${SCRIPT_DIR}/bin:/capwap-bin:ro" \
     -w /builder \
     "${SDK_IMAGE}" \
