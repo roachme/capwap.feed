@@ -71,7 +71,7 @@ fi
 IPK="$(ls "${SCRIPT_DIR}"/bin/capwap-wtp-*.apk 2>/dev/null | tail -1 || ls "${SCRIPT_DIR}"/bin/capwap-wtp_*.ipk 2>/dev/null | tail -1 || true)"
 
 if [ -z "${IPK}" ]; then
-  echo "error: no built capwap-wtp package (.apk/.ipk) in ${SCRIPT_DIR}/bin (run ./build-docker.sh or ./build-ipk.sh first)" >&2
+  echo "error: no built capwap-wtp package (.apk/.ipk) in ${SCRIPT_DIR}/bin (run ./build-docker.sh first)" >&2
   exit 1
 fi
 echo "==> Using package: ${IPK}"
