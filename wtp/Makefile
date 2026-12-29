@@ -13,7 +13,7 @@ define Package/capwap-wtp
   SECTION:=net
   CATEGORY:=Network
   TITLE:=CAPWAP Wireless Termination Point (WTP) Daemon
-  DEPENDS:=+libuci
+  DEPENDS:=+libuci +libubus
 endef
 
 define Package/capwap-wtp/description
@@ -31,7 +31,7 @@ define Build/Prepare
 endef
 
 define Build/Compile
-	$(MAKE) -C $(PKG_BUILD_DIR) CC="$(TARGET_CC) -DCW_OPENWRT" AR="$(TARGET_AR)"
+	$(MAKE) -C $(PKG_BUILD_DIR) CC="$(TARGET_CC) -DCW_OPENWRT" AR="$(TARGET_AR)" PLATFORM=openwrt
 endef
 
 define Package/capwap-wtp/install
