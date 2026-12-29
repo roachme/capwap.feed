@@ -1,16 +1,11 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=capwap-wtp
-PKG_VERSION:=0.1.0
+PKG_VERSION:=0.1.1
 PKG_RELEASE:=1
 
-PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
-
-PKG_SOURCE_PROTO:=git
-PKG_SOURCE_URL:=https://github.com/roachme/capwap-wtp.git
-PKG_SOURCE_VERSION:=0.1.1
-PKG_SOURCE_DATE:=2026-12-26
-PKG_MIRROR_HASH:=
+# Source tree to build from; wtp/dev.sh mounts the working copy here.
+CAPWAP_SRC?=/src/capwap-wtp
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -18,7 +13,7 @@ define Package/capwap-wtp
   SECTION:=net
   CATEGORY:=Network
   TITLE:=CAPWAP Wireless Termination Point (WTP) Daemon
-  DEPENDS:=+libuci +libubox +libiwinfo +libopenssl +libpcap
+  DEPENDS:=+libuci
 endef
 
 define Package/capwap-wtp/description
@@ -29,15 +24,14 @@ define Package/capwap-wtp/conffiles
 /etc/config/capwap-wtp
 endef
 
-# Package source is cloned from the git tag in PKG_SOURCE_URL by the OpenWrt
-# download step; no local checkout is used.
+define Build/Prepare
+	mkdir -p $(PKG_BUILD_DIR)
+	cd $(CAPWAP_SRC) && tar --exclude=build --exclude='*.o' --exclude=.git -cf - . | tar -xf - -C $(PKG_BUILD_DIR)
+	rm -f $(PKG_BUILD_DIR)/common/pcap.c
+endef
+
 define Build/Compile
-	$(MAKE) -C $(PKG_BUILD_DIR) \
-		CC="$(TARGET_CC)" \
-		AR="$(TARGET_AR)" \
-		CFLAGS="$(TARGET_CFLAGS) $(TARGET_CPPFLAGS) -I$(STAGING_DIR)/usr/include -DUSE_OPENWRT" \
-		LDFLAGS="$(TARGET_LDFLAGS) -L$(STAGING_DIR)/usr/lib" \
-		PLATFORM=openwrt
+	$(MAKE) -C $(PKG_BUILD_DIR) CC="$(TARGET_CC) -DCW_OPENWRT" AR="$(TARGET_AR)"
 endef
 
 define Package/capwap-wtp/install

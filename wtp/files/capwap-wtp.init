@@ -9,15 +9,12 @@ PROG=/usr/sbin/capwap-wtp
 start_service() {
 	config_load 'capwap-wtp'
 
-	local enabled ac_address interface
+	local enabled
 	config_get_bool enabled main 'enabled' '0'
 	[ "$enabled" -eq 0 ] && return 0
 
-	config_get ac_address main 'ac_address' '127.0.0.1'
-	config_get interface main 'interface' 'br-lan'
-
 	procd_open_instance
-	procd_set_param command "$PROG" -a "$ac_address" -i "$interface"
+	procd_set_param command "$PROG"
 	procd_set_param respawn
 	procd_set_param stdout 1
 	procd_set_param stderr 1
