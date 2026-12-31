@@ -26,7 +26,14 @@ endef
 
 define Build/Prepare
 	mkdir -p $(PKG_BUILD_DIR)
-	cd $(CAPWAP_SRC) && tar --exclude=build --exclude='*.o' --exclude=.git -cf - . | tar -xf - -C $(PKG_BUILD_DIR)
+	# Mirror edits from the live source mount into the build dir with --delete,
+	# so the build dir is always an exact copy of host changes. Unlike the old
+	# `tar | tar -xf`, --delete removes files that no longer exist upstream, so a
+	# stale or corrupt file left in build_dir (e.g. a junk line in wtp.c) can
+	# never survive a rebuild and break compilation.
+	rsync -a --delete --exclude=build --exclude='*.o' --exclude=.git \
+	    --exclude='ipkg-*' --exclude='apk-*' \
+	    $(CAPWAP_SRC)/ $(PKG_BUILD_DIR)/
 	rm -f $(PKG_BUILD_DIR)/common/pcap.c
 endef
 
