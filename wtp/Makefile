@@ -4,8 +4,10 @@ PKG_NAME:=capwap-wtp
 PKG_VERSION:=0.1.1
 PKG_RELEASE:=1
 
-# Source tree to build from; wtp/dev.sh mounts the working copy here.
-CAPWAP_SRC?=/src/capwap-wtp
+PKG_SOURCE_PROTO:=git
+PKG_SOURCE_URL:=https://github.com/roachme/capwap-wtp
+PKG_SOURCE_VERSION:=main
+PKG_MIRROR_HASH:=skip
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -25,15 +27,7 @@ define Package/capwap-wtp/conffiles
 endef
 
 define Build/Prepare
-	mkdir -p $(PKG_BUILD_DIR)
-	# Mirror edits from the live source mount into the build dir with --delete,
-	# so the build dir is always an exact copy of host changes. Unlike the old
-	# `tar | tar -xf`, --delete removes files that no longer exist upstream, so a
-	# stale or corrupt file left in build_dir (e.g. a junk line in wtp.c) can
-	# never survive a rebuild and break compilation.
-	rsync -a --delete --exclude=build --exclude='*.o' --exclude=.git \
-	    --exclude='ipkg-*' --exclude='apk-*' \
-	    $(CAPWAP_SRC)/ $(PKG_BUILD_DIR)/
+	$(call Build/Prepare/Default)
 	rm -f $(PKG_BUILD_DIR)/common/pcap.c
 endef
 
